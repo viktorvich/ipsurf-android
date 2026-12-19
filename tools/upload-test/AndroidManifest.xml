@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.ipsurf.uploadtest">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36" />
+    <application android:allowBackup="false" android:label="IPSurf image test" />
+    <instrumentation android:name="app.ipsurf.uploadtest.UploadTest" android:targetPackage="app.ipsurf.android" />
+</manifest>

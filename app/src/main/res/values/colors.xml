@@ -1,0 +1,17 @@
+<resources>
+    <!-- iOS system colours, as IPSurf for iPhone uses them: the same app on both phones -->
+    <color name="bg">#FFFFFFFF</color>
+    <color name="card">#FFF2F2F7</color>
+    <color name="sheet">#FFF2F2F7</color>
+    <color name="sheet_card">#FFFFFFFF</color>
+    <color name="chrome">#F7F8F8FA</color>
+    <color name="capsule">#FFE6E6EB</color>
+    <color name="label">#FF000000</color>
+    <color name="secondary">#993C3C43</color>
+    <color name="separator">#4A3C3C43</color>
+    <color name="accent">#FF007AFF</color>
+    <color name="green">#FF34C759</color>
+    <color name="orange">#FFFF9500</color>
+    <color name="red">#FFFF3B30</color>
+    <color name="splash">#FF041E35</color>
+</resources>

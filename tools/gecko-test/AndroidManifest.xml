@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.ipsurf.prefstest">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36" />
+    <application android:allowBackup="false" android:label="IPSurf Gecko test" />
+    <instrumentation android:name="app.ipsurf.prefstest.PrefTest" android:targetPackage="app.ipsurf.android" />
+</manifest>

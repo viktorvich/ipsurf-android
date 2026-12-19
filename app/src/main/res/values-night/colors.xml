@@ -1,0 +1,16 @@
+<resources>
+    <color name="bg">#FF000000</color>
+    <color name="card">#FF1C1C1E</color>
+    <color name="sheet">#FF1C1C1E</color>
+    <color name="sheet_card">#FF2C2C2E</color>
+    <color name="chrome">#F72C2C2E</color>
+    <color name="capsule">#FF3A3A3C</color>
+    <color name="label">#FFFFFFFF</color>
+    <color name="secondary">#99EBEBF5</color>
+    <color name="separator">#FF38383A</color>
+    <color name="accent">#FF0A84FF</color>
+    <color name="green">#FF30D158</color>
+    <color name="orange">#FFFF9F0A</color>
+    <color name="red">#FFFF453A</color>
+    <color name="splash">#FF041E35</color>
+</resources>

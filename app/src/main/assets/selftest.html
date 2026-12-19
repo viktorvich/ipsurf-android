@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IPSurf · self-test</title>
+<style>
+ body{font:15px/1.4 -apple-system,system-ui;margin:16px;color:#111;background:#fff}
+ a{color:#0066cc}
+ h1{font-size:20px;margin:0 0 8px} h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;opacity:.65;margin:16px 0 6px}
+ .ok{color:#0a7d5a} .bad{color:#c62828} .open{color:#c77700} .row{margin:6px 0}
+ .prog{height:3px;border-radius:2px;background:rgba(128,128,128,.25);overflow:hidden;margin:10px 0 6px}
+ .prog>i{display:block;height:100%;width:0;background:#0a84ff;transition:width .25s linear}
+ @media (prefers-color-scheme:dark){
+  body{color:#f2f2f7;background:#111}
+  a{color:#5ac8fa}
+  .ok{color:#32d74b} .bad{color:#ff453a} .open{color:#ffd60a}
+ }
+ pre{white-space:pre-wrap;font:12px ui-monospace,monospace;opacity:.8}
+ iframe{display:none}
+</style></head>
+<body>
+<h1 id="title">Проверка утечек</h1>
+<div id="summary">…</div>
+<details><summary id="more" style="opacity:.6;margin-top:12px">Подробности для специалиста</summary><pre id="detail"></pre></details>
+<script src="shield/shield.js"></script>
+<script>
+// Everything here runs locally inside the browser; the only network requests are
+// ICE diagnostics if an API is exposed, and the two exit-address fetches (through the tunnel).
+const FACTS = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+const R = window.__selftest = {contexts: {}, candidates: [], errors: [], done: false, facts: FACTS};
+// Check availability only. Do not query identifiers, devices or sensor values.
+R.deviceAPIs = ['connection', 'mozConnection', 'webkitConnection', 'getBattery',
+  'getGamepads', 'requestMediaKeySystemAccess'].filter(name => typeof navigator[name] !== 'undefined');
+for (const name of ['Accelerometer', 'Gyroscope', 'Magnetometer', 'AmbientLightSensor']) {
+  if (typeof window[name] !== 'undefined') R.deviceAPIs.push(name);
+}
+for (const name of ['devicemotion', 'deviceorientation', 'deviceproximity', 'devicelight']) {
+  addEventListener(name, event => {
+    if (event.isTrusted && !R.done && !R.deviceAPIs.includes(name)) R.deviceAPIs.push(name);
+  });
+}
+const EN = FACTS.lang === 'en';
+const T = (ru, en) => EN ? en : ru;
+document.documentElement.lang = EN ? 'en' : 'ru';
+document.getElementById('title').textContent = T('Проверка утечек', 'Leak test');
+document.getElementById('more').textContent = T('Подробности для специалиста', 'Details for a specialist');
+const WAIT_MS = 8000, startedAt = Date.now();
+function renderProgress() {
+  if (R.done) return;
+  const elapsed = Math.min(WAIT_MS, Date.now() - startedAt);
+  const left = Math.max(1, Math.ceil((WAIT_MS - elapsed) / 1000));
+  const pct = Math.min(98, Math.round((elapsed / WAIT_MS) * 100));
+  document.getElementById('summary').innerHTML =
+    '<div class="row">' + T('Проверяем WebRTC, WebTransport, ключи доступа, часы, геопозицию и адрес выхода… ',
+      'Checking WebRTC, WebTransport, passkeys, the clock, location and the exit address… ') + '(' + left + T(' с', ' s') + ')</div>'
+    + '<div class="prog"><i style="width:' + pct + '%"></i></div>';
+}
+renderProgress();
+const progressTimer = setInterval(renderProgress, 250);
+const STUN = [{urls: 'stun:stun.l.google.com:19302'}, {urls: 'stun:stun.cloudflare.com:3478'}];
+function clock(w) { try { return {z: new w.Intl.DateTimeFormat().resolvedOptions().timeZone, o: new w.Date().getTimezoneOffset(), h: new w.Date(Date.UTC(2026, 0, 15, 12)).getHours()}; } catch (e) { return {}; } }
+function probe(w) { return Object.assign({rtc: typeof w.RTCPeerConnection, wrtc: typeof w.webkitRTCPeerConnection, wt: typeof w.WebTransport, pkc: typeof w.PublicKeyCredential}, clock(w)); }
+function gather(PC, label) {
+  if (typeof PC !== 'function') return;
+  try {
+    const pc = new PC({iceServers: STUN}); pc.createDataChannel('x');
+    pc.onicecandidate = e => { if (e.candidate && e.candidate.candidate) R.candidates.push(label + ': ' + e.candidate.candidate); };
+    pc.createOffer().then(o => pc.setLocalDescription(o)).catch(e => R.errors.push(label + ' offer ' + e));
+    setTimeout(() => { try { pc.close(); } catch (e) {} }, 6000);
+  } catch (e) { R.errors.push(label + ' ' + e); }
+}
+const CHILD = ctx => "<script>(function(){var p={rtc:typeof RTCPeerConnection,wrtc:typeof webkitRTCPeerConnection,wt:typeof WebTransport,pkc:typeof PublicKeyCredential,z:new Intl.DateTimeFormat().resolvedOptions().timeZone,o:new Date().getTimezoneOffset(),h:new Date(Date.UTC(2026,0,15,12)).getHours()};parent.postMessage({ctx:'" + ctx + "',p:p},'*');"
+  + "var PC=window.RTCPeerConnection || window.webkitRTCPeerConnection;if(typeof PC==='function'){try{var pc=new PC({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});pc.createDataChannel('x');"
+  + "pc.onicecandidate=function(e){if(e.candidate&&e.candidate.candidate)parent.postMessage({ctx:'" + ctx + "',c:e.candidate.candidate},'*')};"
+  + "pc.createOffer().then(function(o){return pc.setLocalDescription(o)})}catch(e){parent.postMessage({ctx:'" + ctx + "',err:String(e)},'*')}}})()<\/script>";
+window.addEventListener('message', e => {
+  const m = e.data; if (!m || !['srcdoc', 'sandboxed', 'dataURL', 'blobURL'].includes(m.ctx)) return;
+  if (m.p) R.contexts[m.ctx] = m.p;
+  if (m.c) R.candidates.push(m.ctx + ': ' + m.c);
+  if (m.err) R.errors.push(m.ctx + ' ' + m.err);
+});
+R.contexts.main = probe(window); gather(window.RTCPeerConnection || window.webkitRTCPeerConnection, 'main');
+</script>
+<iframe id="static"></iframe>
+<script>
+try { const w = window.frames[0]; R.contexts.staticFrame = probe(w); gather(w.RTCPeerConnection || w.webkitRTCPeerConnection, 'staticFrame'); } catch (e) { R.errors.push('staticFrame ' + e); }
+try { const f = document.createElement('iframe'); document.body.appendChild(f); R.contexts.dynamicFrame = probe(f.contentWindow); gather(f.contentWindow.RTCPeerConnection || f.contentWindow.webkitRTCPeerConnection, 'dynamicFrame'); } catch (e) { R.errors.push('dynamicFrame ' + e); }
+try {
+  const realm = window.frames[0];
+  const f = document.createElement('iframe');
+  realm.Node.prototype.appendChild.call(document.body, f);
+  const w = window[window.length - 1];
+  R.contexts.crossRealm = probe(w); gather(w.RTCPeerConnection || w.webkitRTCPeerConnection, 'crossRealm');
+} catch (e) { R.errors.push('crossRealm ' + e); }
+try { const f = document.createElement('iframe'); f.srcdoc = CHILD('srcdoc'); document.body.appendChild(f); } catch (e) { R.errors.push('srcdoc ' + e); }
+try { const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.srcdoc = CHILD('sandboxed'); document.body.appendChild(f); } catch (e) { R.errors.push('sandboxed ' + e); }
+try { const f = document.createElement('iframe'); f.src = 'data:text/html,' + encodeURIComponent(CHILD('dataURL')); document.body.appendChild(f); } catch (e) { R.errors.push('dataURL ' + e); }
+try { const f = document.createElement('iframe'); f.src = URL.createObjectURL(new Blob([CHILD('blobURL')], {type: 'text/html'})); document.body.appendChild(f); } catch (e) { R.errors.push('blobURL ' + e); }
+try {
+  const w = new Worker(URL.createObjectURL(new Blob(['postMessage({wt: typeof WebTransport, z: new Intl.DateTimeFormat().resolvedOptions().timeZone, o: new Date().getTimezoneOffset(), h: new Date(Date.UTC(2026, 0, 15, 12)).getHours()})'], {type: 'text/javascript'})));
+  w.onmessage = e => { R.contexts.worker = e.data; w.terminate(); };
+} catch (e) { R.errors.push('worker ' + e); }
+// verdict:begin - the delivered page's diagnostic rules, also exercised by XCTest.
+function offsetOf(zone, time) {
+  try {
+    const name = new Intl.DateTimeFormat('en-US', {timeZone: zone, timeZoneName: 'longOffset'})
+      .formatToParts(time).find(part => part.type === 'timeZoneName').value;
+    if (name === 'GMT') return 0;
+    const match = /^GMT([+-])(\d\d):(\d\d)$/.exec(name);
+    return match ? (match[1] === '-' ? 1 : -1) * (Number(match[2]) * 60 + Number(match[3])) : null;
+  } catch (error) { return null; }
+}
+
+// IANA tzdb 2026f links (PACKRATDATA=backzone, PACKRATLIST=zone.tab) for engines without Temporal.
+// Each line starts with the primary name. Keep the names in zone.tab distinct and follow ECMA-402
+// for UTC and Atlantic/Jan_Mayen. https://402.ecma-international.org/13.0/#sec-iana-time-zone-database
+const zoneAliases = new Map(`
+Africa/Asmara Africa/Asmera
+Africa/Bamako Africa/Timbuktu
+Africa/Cairo Egypt
+Africa/Tripoli Libya
+America/Adak America/Atka US/Aleutian
+America/Anchorage US/Alaska
+America/Argentina/Buenos_Aires America/Buenos_Aires
+America/Argentina/Catamarca America/Argentina/ComodRivadavia America/Catamarca
+America/Argentina/Cordoba America/Cordoba America/Rosario
+America/Argentina/Jujuy America/Jujuy
+America/Argentina/Mendoza America/Mendoza
+America/Atikokan America/Coral_Harbour
+America/Chicago CST6CDT US/Central
+America/Denver America/Shiprock MST7MDT Navajo US/Mountain
+America/Detroit US/Michigan
+America/Edmonton America/Yellowknife Canada/Mountain
+America/Halifax Canada/Atlantic
+America/Havana Cuba
+America/Indiana/Indianapolis America/Fort_Wayne America/Indianapolis US/East-Indiana
+America/Indiana/Knox America/Knox_IN US/Indiana-Starke
+America/Iqaluit America/Pangnirtung
+America/Jamaica Jamaica
+America/Kentucky/Louisville America/Louisville
+America/Los_Angeles PST8PDT US/Pacific
+America/Manaus Brazil/West
+America/Mazatlan Mexico/BajaSur
+America/Mexico_City Mexico/General
+America/New_York EST5EDT US/Eastern
+America/Noronha Brazil/DeNoronha
+America/Nuuk America/Godthab
+America/Panama EST
+America/Phoenix MST US/Arizona
+America/Regina Canada/Saskatchewan
+America/Rio_Branco America/Porto_Acre Brazil/Acre
+America/Santiago Chile/Continental
+America/Sao_Paulo Brazil/East
+America/St_Johns Canada/Newfoundland
+America/St_Thomas America/Virgin
+America/Tijuana America/Ensenada America/Santa_Isabel Mexico/BajaNorte
+America/Toronto America/Montreal America/Nipigon America/Thunder_Bay Canada/Eastern
+America/Vancouver Canada/Pacific
+America/Whitehorse Canada/Yukon
+America/Winnipeg America/Rainy_River Canada/Central
+Antarctica/McMurdo Antarctica/South_Pole
+Arctic/Longyearbyen Atlantic/Jan_Mayen
+Asia/Ashgabat Asia/Ashkhabad
+Asia/Dhaka Asia/Dacca
+Asia/Ho_Chi_Minh Asia/Saigon
+Asia/Hong_Kong Hongkong
+Asia/Jerusalem Asia/Tel_Aviv Israel
+Asia/Kathmandu Asia/Katmandu
+Asia/Kolkata Asia/Calcutta
+Asia/Macau Asia/Macao
+Asia/Makassar Asia/Ujung_Pandang
+Asia/Nicosia Europe/Nicosia
+Asia/Seoul ROK
+Asia/Shanghai Asia/Chongqing Asia/Chungking Asia/Harbin PRC
+Asia/Singapore Singapore
+Asia/Taipei ROC
+Asia/Tehran Iran
+Asia/Thimphu Asia/Thimbu
+Asia/Tokyo Japan
+Asia/Ulaanbaatar Asia/Choibalsan Asia/Ulan_Bator
+Asia/Urumqi Asia/Kashgar
+Asia/Yangon Asia/Rangoon
+Atlantic/Faroe Atlantic/Faeroe
+Atlantic/Reykjavik Iceland
+Australia/Adelaide Australia/South
+Australia/Brisbane Australia/Queensland
+Australia/Broken_Hill Australia/Yancowinna
+Australia/Darwin Australia/North
+Australia/Hobart Australia/Currie Australia/Tasmania
+Australia/Lord_Howe Australia/LHI
+Australia/Melbourne Australia/Victoria
+Australia/Perth Australia/West
+Australia/Sydney Australia/ACT Australia/Canberra Australia/NSW
+Europe/Athens EET
+Europe/Brussels CET MET
+Europe/Chisinau Europe/Tiraspol
+Europe/Dublin Eire
+Europe/Istanbul Asia/Istanbul Turkey
+Europe/Kyiv Europe/Kiev Europe/Uzhgorod Europe/Zaporozhye
+Europe/Lisbon Portugal WET
+Europe/London Europe/Belfast GB GB-Eire
+Europe/Moscow W-SU
+Europe/Warsaw Poland
+Pacific/Auckland NZ
+Pacific/Chatham NZ-CHAT
+Pacific/Chuuk Pacific/Truk Pacific/Yap
+Pacific/Easter Chile/EasterIsland
+Pacific/Honolulu HST Pacific/Johnston US/Hawaii
+Pacific/Kanton Pacific/Enderbury
+Pacific/Kwajalein Kwajalein
+Pacific/Pago_Pago Pacific/Samoa US/Samoa
+Pacific/Pohnpei Pacific/Ponape
+UTC Etc/GMT Etc/GMT+0 Etc/GMT-0 Etc/GMT0 Etc/Greenwich Etc/UCT Etc/UTC Etc/Universal Etc/Zulu GMT GMT+0 GMT-0 GMT0 Greenwich UCT Universal Zulu
+`.trim().split('\n').flatMap(line => {
+  const [zone, ...aliases] = line.toLowerCase().split(' ');
+  return aliases.map(alias => [alias, zone]);
+}));
+
+function sameZone(first, second) {
+  if (typeof first !== 'string' || typeof second !== 'string') return false;
+  const primary = zone => zoneAliases.get(zone.toLowerCase()) ?? zone.toLowerCase();
+  if (primary(first) === primary(second)) return true;
+  if (typeof Temporal === 'undefined') return false;
+  // The runtime can know newer links than the bundled data.
+  try {
+    return new Temporal.ZonedDateTime(0n, first).equals(new Temporal.ZonedDateTime(0n, second));
+  } catch (error) { return false; }
+}
+
+function ipv4(address) {
+  if (typeof address !== 'string') return false;
+  const parts = address.split('.');
+  return parts.length === 4 && parts.every(part => /^\d{1,3}$/.test(part) && +part <= 255 && String(+part) === part);
+}
+
+function verdictOf(R, FACTS) {
+  const core = ['main', 'staticFrame', 'dynamicFrame', 'crossRealm', 'srcdoc', 'sandboxed', 'dataURL', 'blobURL', 'worker'];
+  const measuredContexts = Object.keys(R.contexts);
+  const missingCore = core.filter(name => !R.contexts[name]);
+  const missingExtra = R.contexts.blobURL ? [] : ['blobURL'];
+  // The worker observes WebTransport. Frames also observe both RTC names and the passkey API.
+  const unmeasuredAPIs = core.filter(name => {
+    const observed = R.contexts[name];
+    return observed && (typeof observed.wt !== 'string' || (name !== 'worker' &&
+      ['rtc', 'wrtc', 'pkc'].some(key => typeof observed[key] !== 'string')));
+  });
+  const wtSafe = FACTS.wtProxySafe === '1';
+  const exposed = Object.entries(R.contexts).filter(([, value]) => value.rtc === 'function' ||
+    value.wrtc === 'function' || (value.wt === 'function' && !wtSafe) || value.pkc === 'function').map(([name]) => name);
+
+  // «Напрямую» (direct): no server, so the addresses and the clock seen are the phone's own; the walls stay judged.
+  const direct = FACTS.direct === '1';
+  const expected = !direct && ipv4(FACTS.exit) ? FACTS.exit : null;
+  const address4 = R.exit || null;
+  const address64 = R.address64 || null;
+  const exitState = !address4 ? 'unknown' : direct ? 'ok' : (expected ? (address4 === expected ? 'ok' : 'bad') : 'unknown');
+  const split = !!(address4 && address64 && address64 !== address4);
+  const ipv6State = !address64 ? 'unknown' : direct ? 'ok' :
+    (address64.includes(':') || split || (expected && address64 !== expected) ? 'bad' : 'ok');
+
+  // Only an explicit choice of the phone's clock makes it the expected clock.
+  const zone = FACTS.zone || (FACTS.clockMode === 'phone' ? FACTS.phone : null);
+  const winter = Date.UTC(2026, 0, 15, 12);
+  const offset = zone ? offsetOf(zone, Date.now()) : null;
+  const winterOffset = zone ? offsetOf(zone, winter) : null;
+  const noon = winterOffset === null ? null : new Date(winter - winterOffset * 60000).getUTCHours();
+  const hasClock = value => typeof value?.z === 'string' && Number.isFinite(value.o) && Number.isInteger(value.h);
+  const noClock = core.filter(name => R.contexts[name] && !hasClock(R.contexts[name]));
+  const offClock = offset === null || noon === null ? [] : Object.entries(R.contexts)
+    .filter(([, value]) => hasClock(value) && (!sameZone(value.z, zone) || value.o !== offset || value.h !== noon))
+    .map(([name]) => name);
+  const clockState = offClock.length ? 'bad' :
+    (offset === null || noon === null || missingCore.length || noClock.length ? 'unknown' : 'ok');
+
+  const geoState = R.geo === 'allowed' ? 'bad' : (['denied:1','absent'].includes(R.geo) ? 'ok' : 'unknown');
+  const ownData = !FACTS.profile || !R.storageOK ? 'unknown' :
+    (!R.profile.stored || R.profile.stored === FACTS.profile ? 'ok' : 'bad');
+  const dnsPrefetchRuleInstalled = FACTS.dnsGuard === '1';
+  const dataFrameRan = !!R.contexts.dataURL;
+  const states = [exitState, ipv6State, clockState, geoState, ownData];
+  const failed = states.includes('bad') || exposed.length > 0 || R.candidates.length > 0 || R.deviceAPIs.length > 0 ||
+    !dnsPrefetchRuleInstalled;
+  const incomplete = states.includes('unknown') || missingCore.length > 0 || unmeasuredAPIs.length > 0;
+  return {direct, failed, incomplete, exposed, candidates: R.candidates.length, contexts: measuredContexts.length,
+    measuredContexts, missingCore, missingExtra, unmeasuredAPIs, noClock, offClock,
+    dnsPrefetchRuleInstalled, exit: address4, expected, exitState, address64, ipv6State,
+    zone, offset, clockState, geo: R.geo, geoState, ownData, wtSafe, dataFrameRan};
+}
+// verdict:end
+
+R.geo = 'pending';
+try { navigator.geolocation.getCurrentPosition(() => { R.geo = 'allowed'; }, e => { R.geo = 'denied:' + e.code; }, {timeout: 5000, maximumAge: 0}); } catch (e) { R.geo = 'absent'; }
+let storedProfile = null;
+R.storageOK = false;
+try {
+  storedProfile = localStorage.getItem('ipb-profile');
+  if (storedProfile || !FACTS.profile) R.storageOK = true;
+  else {
+    localStorage.setItem('ipb-profile', FACTS.profile);
+    R.storageOK = localStorage.getItem('ipb-profile') === FACTS.profile;
+  }
+} catch (error) { R.errors.push('storage ' + error); }
+R.profile = {now: FACTS.profile || null, stored: storedProfile};
+
+function checkAddress(url, key, allowsIPv6) {
+  fetch(url, {cache: 'no-store'})
+    .then(response => {
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      return response.json();
+    })
+    .then(result => {
+      const ip = result?.ip;
+      if (ipv4(ip)) R[key] = ip;
+      else if (allowsIPv6 && typeof ip === 'string' && /^[a-f\d:]+$/i.test(ip) && ip.includes(':')) {
+        // URL's bracketed-host parser rejects malformed IPv6.
+        R[key] = new URL('http://[' + ip + ']/').hostname.slice(1, -1);
+      } else throw new Error('Invalid IP address');
+    })
+    .catch(error => R.errors.push(key + ' ' + error));
+}
+checkAddress('https://api.ipify.org/?format=json', 'exit', false);
+checkAddress('https://api64.ipify.org/?format=json', 'address64', true);
+
+function escapeText(value) {
+  const chars = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
+  return String(value).replace(/[&<>"']/g, char => chars[char]);
+}
+
+setTimeout(() => {
+  const v = R.verdict = verdictOf(R, FACTS);
+  R.clock = {expected: v.zone, offset: v.offset, text: String(new Date()), ua: navigator.userAgent};
+  v.firefox = /Firefox\//.test(navigator.userAgent);
+  v.leaks = R.candidates.filter(c => / typ (srflx|relay|prflx) /.test(c)).length;
+  const {direct, failed, incomplete, exposed, missingCore, missingExtra, expected, exitState, address64, ipv6State,
+    unmeasuredAPIs, zone, clockState, noClock, offClock, geoState, ownData, firefox, wtSafe, dataFrameRan} = v;
+  const ok = t => '<div class="ok row">✓ ' + t + '</div>',
+        bad = t => '<div class="bad row">✗ ' + t + '</div>',
+        open = t => '<div class="open row">? ' + t + '</div>',
+        row = t => '<div class="row">' + t + '</div>',
+        sec = t => '<h2>' + t + '</h2>';
+  const verdict = failed
+    ? bad(exitState === 'bad' ? T('Сайт увидел не адрес сервера', 'The site saw an address that is not the server\'s')
+        : T('Найдены отклонения в локальной проверке', 'Local check found issues'))
+    : incomplete
+      ? open(exitState !== 'ok'
+          ? T('Эта страница не смогла подтвердить адрес выхода', 'This page could not confirm the exit address')
+          : T('Локальная проверка выполнена не полностью', 'Local check is incomplete'))
+      : ok(T('Локальные измерения пройдены', 'Local measurements passed'));
+
+  const addressDetail = v.exit ? ': <b>' + escapeText(v.exit) + '</b>' : '';
+  const unmeasuredContexts = [...missingCore, ...unmeasuredAPIs];
+  const measuredHtml = sec(T('Измерено локально', 'Measured locally'))
+    + (direct && v.exit
+        ? ok(T('«Напрямую»: сайты видят собственный адрес этого телефона', '«Direct»: websites see this phone’s own address') + addressDetail)
+      : exitState === 'ok'
+        ? ok(T('Адрес выхода совпадает с сервером профиля', 'Exit address matches the profile server') + addressDetail)
+        : exitState === 'bad'
+          ? bad(T('Адрес выхода', 'Exit address') + addressDetail + T(', ожидался ', ', expected ') + escapeText(expected))
+          : open(T('Адрес выхода не подтверждён', 'Exit address is unconfirmed') + addressDetail))
+    + (direct && address64
+        ? ok(address64 !== v.exit
+            ? T('Служба с IPv6 видит второй адрес этого телефона: ', 'The IPv6-capable service sees this phone’s second address: ') + escapeText(address64)
+            : T('Служба с IPv6 видит тот же адрес', 'The IPv6-capable service sees the same address'))
+      : ipv6State === 'ok'
+        ? ok(T('Служба с поддержкой IPv6 также видит IPv4', 'The IPv6-capable service also sees IPv4') + ': <b>' + escapeText(address64) + '</b>')
+        : ipv6State === 'bad'
+          ? bad(T('Вторая служба видит другой адрес: ', 'The second service sees another address: ') + escapeText(address64))
+          : open(T('Проверка через службу с IPv6 не ответила', 'The IPv6-capable service did not answer')))
+    + (exposed.length || R.candidates.length
+        ? bad(T('Обнаружены API или ICE-кандидаты: ', 'Exposed APIs or ICE candidates: ') + (exposed.join(', ') || R.candidates.length))
+        : unmeasuredContexts.length
+          ? open(T('Проверены не все окружения: ', 'Some contexts were not measured: ') + unmeasuredContexts.join(', '))
+          : ok(T('WebRTC и ключи доступа в страницах закрыты. ICE-кандидатов: 0',
+                 'WebRTC and passkeys are blocked in pages. ICE candidates: 0')))
+    + (clockState === 'ok'
+        ? ok(T('Часы страницы: ', 'Page clock: ') + escapeText(zone) + (direct || FACTS.clockMode === 'phone' ? T(' (пояс телефона)', ' (phone zone)') : T(' (пояс сервера)', ' (server zone)')))
+        : clockState === 'bad'
+          ? bad(T('Часы различаются в: ', 'Clock differs in: ') + offClock.join(', '))
+          : open(zone && (missingCore.length || noClock.length)
+              ? T('Часы измерены не во всех окружениях', 'The clock was not measured in every context')
+              : T('Часы: ожидаемый часовой пояс не определён', 'Clock: the expected time zone is unknown')))
+    + (geoState === 'ok' ? ok(T('Геопозиция: доступ запрещён', 'Geolocation: access denied'))
+        : geoState === 'bad' ? bad(T('Сайт получил геопозицию', 'Site received geolocation'))
+        : open(T('Геопозиция: отказ в доступе не подтверждён', 'Geolocation: access denial was not confirmed')))
+    + (R.deviceAPIs.length ? bad(T('Доступные интерфейсы или события: ', 'Available APIs or events: ') + escapeText(R.deviceAPIs.join(', ')))
+        : ok(T('API сети, батареи, геймпадов и EME скрыты. За 8 с событий датчиков не было.',
+               'Network, battery, gamepad and EME APIs hidden. No sensor events in 8 seconds.')))
+    + (ownData === 'ok' ? ok(T('Локальное хранилище содержит метку только этого профиля', 'Local storage contains only this profile’s marker'))
+        : ownData === 'bad' ? bad(T('Локальное хранилище содержит метку другого профиля', 'Local storage contains another profile’s marker'))
+        : open(T('Локальное хранилище профиля не проверено', 'Profile storage was not verified')))
+    + (firefox ? row(T('User-Agent: формат Firefox', 'User-Agent: Firefox format'))
+        : row(T('User-Agent: другой формат', 'User-Agent: another format')));
+
+  const rulesHtml = sec(T('Контексты', 'Contexts'))
+    + row(measuredContextsText())
+    + row(T('Настройки Gecko запрещают DNS-prefetch. Маршрут проверяется захватом.', 'DNS prefetch is disabled by configuration. Verify routing with packet capture.'));
+  function measuredContextsText() {
+    return Object.entries(R.contexts).map(([name, p]) =>
+      escapeText(name + ' · ' + p.z + ' · RTC ' + (p.rtc ?? '—') + ' · WT ' + p.wt)).join('<br>');
+  }
+  const notMeasuredHtml = sec(T('Не измеряется этой страницей', 'Not measured by this page'))
+    + open(T('Внешний маршрут DNS — проверьте отдельно: ', 'External DNS path — check separately: ')
+        + '<a href="https://leaks.psylo.app">leaks.psylo.app</a>')
+    + row(T('Сетевой захват, часы внешних скрипт-воркеров и Service Worker, а также независимость второго профиля требуют отдельной проверки.',
+            'Packet capture, the clock in external-script/service workers, and cross-profile isolation require separate checks.'))
+    + (missingExtra.length ? row(T('Дополнительные контексты без ответа: ', 'Optional contexts with no answer: ') + missingExtra.join(', ')) : '');
+
+  clearInterval(progressTimer);
+  document.getElementById('summary').innerHTML = verdict + measuredHtml + rulesHtml + notMeasuredHtml;
+  document.getElementById('detail').textContent = JSON.stringify(R, null, 1);
+  R.done = true;
+}, WAIT_MS);
+</script>
+</body></html>

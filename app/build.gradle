@@ -1,0 +1,116 @@
+plugins { id 'com.android.application' version '9.5.3' }
+
+android {
+    namespace = "app.ipsurf.android"
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
+    defaultConfig {
+        applicationId = "app.ipsurf.android"
+        minSdk = 29
+        targetSdk = 36
+        versionCode = 19
+        versionName = "0.5.5"
+        // Phones are arm64; the x86_64 core is only for emulator labs: ./gradlew -PlabX86 ...
+        ndk { abiFilters.addAll(project.hasProperty("labX86") ? ["arm64-v8a", "x86_64"] : ["arm64-v8a"]) }
+    }
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir("generated/server").get().asFile)
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildTypes {
+        release { debuggable = false }
+    }
+}
+
+dependencies {
+    implementation files("libs/libXray.aar")
+    implementation("org.mozilla.geckoview:geckoview:162.0.20261214154921") {
+        exclude group: 'com.google.android.gms'
+    }
+    implementation 'com.github.mwiede:jsch:2.28.9'
+    // the server's Ed25519 host key (JSch's com.jcraft.jsch.bc.SignatureEd25519)
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.81'
+    implementation 'com.google.zxing:core:3.5.4'
+    testImplementation 'org.json:json:20250517'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// These compatibility methods ship even without phone permissions. Replace the
+// complete method bodies, including lookup of the phone service. Fail on drift in
+// the post-build DEX audit instead of relying on call reachability or R8 guesses.
+abstract class NoTelephony implements com.android.build.api.instrumentation.AsmClassVisitorFactory<com.android.build.api.instrumentation.InstrumentationParameters.None> {
+    static final Map METHODS = [
+        'androidx.core.telephony.SubscriptionManagerCompat$Api29Impl': ['getSlotIndex':'int'],
+        'androidx.core.telephony.TelephonyManagerCompat$Api26Impl': ['getImei':'null'],
+        'androidx.core.telephony.TelephonyManagerCompat$Api30Impl': ['getSubscriptionId':'int'],
+        'androidx.media3.common.util.NetworkTypeObserver$Api31': ['disambiguate4gAnd5gNsa':'void'],
+        'androidx.media3.common.util.Util': ['getCountryCode':'empty']
+    ]
+
+    boolean isInstrumentable(com.android.build.api.instrumentation.ClassData data) {
+        return METHODS.containsKey(data.className)
+    }
+
+    org.objectweb.asm.ClassVisitor createClassVisitor(com.android.build.api.instrumentation.ClassContext ctx,
+                                                       org.objectweb.asm.ClassVisitor next) {
+        return new PhoneFreeClass(next, METHODS[ctx.currentClassData.className])
+    }
+}
+
+class PhoneFreeClass extends org.objectweb.asm.ClassVisitor {
+    private final Map methods
+    PhoneFreeClass(org.objectweb.asm.ClassVisitor next, Map methods) {
+        super(org.objectweb.asm.Opcodes.ASM9, next)
+        this.methods = methods
+    }
+
+    @Override org.objectweb.asm.MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] errors) {
+        def out = super.visitMethod(access, name, desc, sig, errors)
+        def replacement = methods[name]
+        if (replacement == null) return out
+        out.visitCode()
+        switch (replacement) {
+            case 'int':
+                out.visitInsn(org.objectweb.asm.Opcodes.ICONST_M1)
+                out.visitInsn(org.objectweb.asm.Opcodes.IRETURN)
+                break
+            case 'void':
+                out.visitInsn(org.objectweb.asm.Opcodes.RETURN)
+                break
+            case 'empty':
+                out.visitLdcInsn('')
+                out.visitInsn(org.objectweb.asm.Opcodes.ARETURN)
+                break
+            case 'null':
+                out.visitInsn(org.objectweb.asm.Opcodes.ACONST_NULL)
+                out.visitInsn(org.objectweb.asm.Opcodes.ARETURN)
+                break
+            default: throw new IllegalStateException()
+        }
+        out.visitMaxs(1, org.objectweb.asm.Type.getArgumentTypes(desc).length)
+        out.visitEnd()
+        return null
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    variant.instrumentation.transformClassesWith(NoTelephony, com.android.build.api.instrumentation.InstrumentationScope.ALL) {}
+}
+
+// Verify even when the installer was staged on a different build host.
+def installer = tasks.register("verifiedInstaller") {
+    def lock = rootProject.file("tools/installer.lock")
+    def script = rootProject.file("build/server/install.sh")
+    def output = layout.buildDirectory.file("generated/server/install.sh")
+    inputs.files(lock, script)
+    outputs.file(output)
+    doLast {
+        def pin = new Properties()
+        lock.withInputStream { pin.load(it) }
+        byte[] bytes = script.bytes
+        if (java.security.MessageDigest.getInstance("SHA-256").digest(bytes).encodeHex().toString() != pin.sha256)
+            throw new GradleException("Run tools/prepare-server.sh for ip-browser at " + pin.revision)
+        output.get().asFile.bytes = bytes
+    }
+}
+tasks.named("preBuild").configure { dependsOn installer }

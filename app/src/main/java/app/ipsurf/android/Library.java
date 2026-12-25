@@ -124,9 +124,9 @@ final class Library {
         if (current() == null) return null;
         if (DIRECT.equals(serverId())) return Profile.DIRECT;
         var s = server();
-        return s == null ? null : Profile.parse(s.optString("key"));
+        return s == null ? null : access(s);
     }
-    static Profile access(JSONObject server) { return Profile.parse(server.optString("key")); }
+    static Profile access(JSONObject server) { return Profile.parseServer(server.optString("key")); }
     static void put(JSONObject obj, String k, Object v) {
         try { obj.put(k,v); } catch (JSONException e) { throw new IllegalArgumentException(); }
     }
@@ -152,6 +152,7 @@ final class Library {
     }
     String addServer(Profile profile, String name, JSONObject admin) throws Exception {
         String id = UUID.randomUUID().toString();
+        Profile.require(!profile.direct());
         var entry = new JSONObject().put("name", name).put("key", profile.key(name));
         if (admin != null) entry.put("admin", admin);
         servers().put(id, entry);
@@ -160,7 +161,7 @@ final class Library {
     }
     /** A new profile (its own browser) going out through this server; it becomes the active one. */
     String newProfile(String name, String server) throws Exception {
-        Profile.require(servers().has(server));
+        Profile.require(!DIRECT.equals(server) && servers().has(server));
         String id = UUID.randomUUID().toString();
         all().put(id, new JSONObject().put("name", name).put("server", server)
                 .put("account", UUID.randomUUID().toString()).put("pass", UUID.randomUUID().toString())
@@ -171,7 +172,7 @@ final class Library {
     void add(Profile profile, String name, JSONObject admin) throws Exception { newProfile(name, addServer(profile, name, admin)); }
     /** The profile goes out through another server from now on; its site data, tabs and bookmarks stay. */
     void assign(String profile, String server) {
-        Profile.require(all().has(profile) && servers().has(server) && !direct(profile));
+        Profile.require(all().has(profile) && !DIRECT.equals(server) && servers().has(server) && !direct(profile));
         var entry = all().optJSONObject(profile);
         // A profile still called after its server (never renamed by the person) takes the new server's name.
         var before = servers().optJSONObject(entry.optString("server"));
@@ -204,12 +205,15 @@ final class Library {
     }
     Profile next() {
         var entry = server();
-        return entry == null || !entry.has("next") ? null : Profile.parse(entry.optString("next"));
+        if (entry == null || !entry.has("next") || DIRECT.equals(serverId())) return null;
+        try { return Profile.parseServer(entry.optString("next")); }
+        catch (IllegalArgumentException invalid) { return null; } // keep the saved access
     }
     /** The tried access reached its exit: it is the server's access from now on. */
     void promote(String id) {
         var entry = servers().optJSONObject(id);
         if (entry == null || !entry.has("next")) return;
+        Profile.parseServer(entry.optString("next"));
         put(entry, "key", entry.optString("next"));
         entry.remove("next");
         save();
@@ -225,6 +229,7 @@ final class Library {
     void settle(String server, String access) {
         var entry = servers().optJSONObject(server);
         if (entry == null) return;
+        Profile.parseServer(access);
         put(entry, "key", access);
         entry.remove("next");
         save();
@@ -235,12 +240,15 @@ final class Library {
 
     /** A server's key with the subscription's new links and the exit it already had. */
     static String relinked(String key, Kit.Choice choice) {
-        return new Profile(Profile.parse(key).exit(), choice.links()).key(choice.name());
+        return Profile.checked(Profile.parseServer(key).exit(), choice.links()).key(choice.name());
     }
 
     /** A subscription and its servers: new ones are added, those it no longer has go unless a profile uses them,
      *  the rest keep their id and proven exit while their links stay the same. Returns the source's id. */
     String source(String id, String name, String url, long interval, List<Kit.Choice> list) throws Exception {
+        // Reject an incomplete refresh before mutating any subscription or saved access.
+        Profile.require(!list.isEmpty());
+        for (var c : list) Profile.checked("", c.links());
         var old = id == null ? null : sources().optJSONObject(id);
         if (id == null) id = UUID.randomUUID().toString();
         // A refresh keeps the name the person sees (or gave); a new subscription without a title of its own gets the

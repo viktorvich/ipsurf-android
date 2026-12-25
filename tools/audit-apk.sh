@@ -9,8 +9,18 @@ shasum -a 256 "$apk"
 "$bt/apksigner" verify "$apk"
 "$bt/aapt" dump badging "$apk" | grep -E '^package:|^sdkVersion:|^targetSdkVersion:|^application-debuggable|^native-code:'
 "$bt/aapt" dump permissions "$apk" | tee "$work/permissions"
-diff -u <(printf '%s\n' android.permission.ACCESS_NETWORK_STATE android.permission.CAMERA android.permission.INTERNET) \
+diff -u <(printf '%s\n' android.permission.ACCESS_NETWORK_STATE android.permission.CAMERA android.permission.INTERNET \
+    android.permission.REQUEST_INSTALL_PACKAGES app.ipsurf.android.permission.UPDATE_STATUS) \
   <(sed -n "s/^uses-permission[^:]*: name='\([^']*\)'.*/\1/p" "$work/permissions" | sort -u)
+# The installer result must still be restricted to the same signing identity.
+"$bt/aapt" dump xmltree "$apk" AndroidManifest.xml | awk '
+    /E: / { own = signature = 0 }
+    /E: permission / { permission = 1; next }
+    /E: / { permission = 0 }
+    /android:name.*="app[.]ipsurf[.]android[.]permission[.]UPDATE_STATUS"/ && permission { own = 1 }
+    /android:protectionLevel/ && permission && /\)0x2$/ { signature = 1 }
+    own && signature { matched++; own = 0 }
+    END { if (matched != 1) exit 1 }'
 unzip -q "$apk" 'classes*.dex' -d "$work"
 for file in "$work"/classes*.dex; do
   echo "dexdump -d $(basename "$file")"

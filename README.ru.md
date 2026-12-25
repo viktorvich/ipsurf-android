@@ -2,21 +2,21 @@
 
 # IPSurf для Android
 
-[English](README.md) · [ipsurf.org](https://ipsurf.org/) · [iPhone](https://github.com/viktorvich/ip-browser) · [Mac](https://github.com/viktorvich/ipsurf-mac) · [v0.5.5](https://github.com/viktorvich/ipsurf-android/releases/tag/v0.5.5)
+[English](README.md) · [ipsurf.org](https://ipsurf.org/) · [iPhone](https://github.com/viktorvich/ip-browser) · [Mac](https://github.com/viktorvich/ipsurf-mac) · [v0.5.6](https://github.com/viktorvich/ipsurf-android/releases/tag/v0.5.6)
 
 Браузер на GeckoView для телефонов с Android 10 и новее, ARM64. Подключение работает внутри IPSurf. Системный VPN остаётся доступен другим приложениям.
 
-[Скачать APK 0.5.5 (19)](https://ipsurf.org/download/ipsurf-android-0.5.5.apk) · [История версий](CHANGELOG.md) · [Конфиденциальность](docs/PRIVACY.md)
+[Скачать APK 0.5.6 (20)](https://ipsurf.org/download/ipsurf-android-0.5.6.apk) · [История версий](CHANGELOG.md) · [Конфиденциальность](docs/PRIVACY.md)
 
 ## Первый запуск
 
 1. Скачайте APK. Сверьте контрольную сумму и подпись. Разрешите установку из выбранного источника, если Android попросит.
 2. Добавьте сервер по ключу, QR-коду или подписке. Также можно установить серверную часть на свой VPS с Debian или Ubuntu.
-3. Выберите сервер для профиля. Нажмите на щит в адресной строке, чтобы увидеть состояние соединения. В 0.5.5 область нажатия увеличена с 26 до 44 dp.
+3. Выберите сервер для профиля. Нажмите на щит в адресной строке, чтобы увидеть состояние соединения. Если сервер недоступен, страница подождёт. Чтобы открыть сайт без сервера IPSurf, выберите профиль «Напрямую».
 
 ```sh
-echo "978d4ed4409c961c42ce4cbcc94c299a4ae40144628b7a6aaec1eae636b55e94  ipsurf-android-0.5.5.apk" | sha256sum -c -
-apksigner verify --print-certs ipsurf-android-0.5.5.apk
+echo "efa195ea898db3ca783c05021b7d43640e3bcac4682c525075f1843f655118dc  ipsurf-android-0.5.6.apk" | sha256sum -c -
+apksigner verify --print-certs ipsurf-android-0.5.6.apk
 ```
 
 SHA-256 сертификата подписи · `893f17ffc3021063ad9d2acf57b32b1d6196e203df1402365d780be6836ccab2`

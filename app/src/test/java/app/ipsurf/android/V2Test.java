@@ -126,4 +126,27 @@ public class V2Test {
         assertEquals("FI1", found.servers().get(0).name());
         assertEquals(List.of("HOP", "REALITY"), Setup.doorNames(Profile.checked("", found.servers().get(0).links())));
     }
+
+    @Test public void emptyLinksCannotBecomeDirect() {
+        assertThrows(IllegalArgumentException.class, () -> new Profile("", new String[0]));
+        assertThrows(IllegalArgumentException.class, () -> new Profile("8.8.8.8", new String[0]));
+        assertTrue(Profile.parse(Profile.DIRECT_KEY).direct());
+        assertEquals(Profile.DIRECT_KEY, Profile.DIRECT.key("direct"));
+    }
+
+    @Test public void directKeyIsNotAServer() throws Exception {
+        for (String value : List.of("direct:", " direct: ", "", "invalid")) {
+            var entry = new JSONObject().put("key", value);
+            assertThrows(IllegalArgumentException.class, () -> Library.access(entry));
+        }
+    }
+
+    @Test public void emptySubscriptionCannotEraseTheAcceptedExit() throws Exception {
+        var empty = new Kit.Choice("test", "8.8.8.8", new String[0], new String[0]);
+        String key = Profile.checked("8.8.4.4", new String[]{"hy2://test@8.8.8.8:443?sni=a"}).key("test");
+        assertThrows(IllegalArgumentException.class, () -> Library.relinked(key, empty));
+        assertThrows(IllegalArgumentException.class, () -> Kit.read("{\"servers\":[]}"));
+        assertThrows(IllegalArgumentException.class, () -> Kit.read(
+                "{\"servers\":[{\"host\":\"ignored\",\"links\":[],\"doors\":[]}]}"));
+    }
 }

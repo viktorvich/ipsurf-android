@@ -14,11 +14,24 @@ import java.util.List;
 // exit the witnesses proved for it, or the device's own path («Напрямую»: no links). What a link may be is decided
 // twice: Kit (libXray's parser, in :core) when it is added, Core when it is turned into the core's outbounds.
 // The HOP port list is not a URI port: hosts are read by hand.
-record Profile(String exit, String[] links) {
+record Profile(String exit, String[] links, boolean direct) {
     static final String DIRECT_KEY = "direct:";
-    static final Profile DIRECT = new Profile("", new String[0]);
+    static final Profile DIRECT = new Profile("", new String[0], true);
 
-    boolean direct() { return links.length == 0; }
+    // An empty server is never the user's explicit «Напрямую» profile.
+    Profile(String exit, String[] links) { this(exit, links, false); }
+
+    Profile {
+        require(exit != null && links != null);
+        require(direct ? exit.isEmpty() && links.length == 0 : links.length >= 1 && links.length <= 2);
+    }
+
+    /** Server records cannot hold the engine's special key for the direct profile. */
+    static Profile parseServer(String key) {
+        Profile profile = parse(key);
+        require(!profile.direct());
+        return profile;
+    }
 
     static Profile parse(String key) {
         require(key != null && key.length() <= 32768);

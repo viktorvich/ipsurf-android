@@ -9,11 +9,11 @@
 ```sh
 ./gradlew --no-daemon :app:testDebugUnitTest
 ./gradlew --no-daemon -PlabX86 :app:assembleDebug
-apksigner verify --print-certs ipsurf-android-0.5.5.apk
-aapt dump permissions ipsurf-android-0.5.5.apk
+apksigner verify --print-certs ipsurf-android-0.5.6.apk
+aapt dump permissions ipsurf-android-0.5.6.apk
 ```
 
-В версии 0.5.5 манифест запрашивает INTERNET, ACCESS_NETWORK_STATE и CAMERA, а также REQUEST_INSTALL_PACKAGES для обновления и собственное разрешение UPDATE_STATUS уровня signature. Исходная проверка в `tools/audit-apk.sh` ожидает только первые три и останавливается на этом различии. Для сравнения версий учитывайте этот результат отдельно от тестов соединения.
+В версии 0.5.6 список разрешений сохранён. Скрипт `tools/audit-apk.sh` проверяет INTERNET, ACCESS_NETWORK_STATE, CAMERA, REQUEST_INSTALL_PACKAGES для обновления и собственное разрешение UPDATE_STATUS уровня signature. Любое дополнительное разрешение или изменение уровня защиты останавливает проверку.
 
 ## Сценарии
 

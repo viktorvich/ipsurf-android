@@ -1,5 +1,10 @@
 # IPSurf for Android
 
+## 0.5.6 · 20
+
+- Server profiles reject empty links and the direct profile marker, including pending and refreshed access. Confirming a replacement after a failed trial now updates the selected server.
+- При пустом списке серверов профиль сохраняет прежний доступ. Повреждённая запись сервера не включает прямое подключение. После неудачной проверки кнопка «Заменить всё равно» обновляет ключ выбранного сервера.
+
 ## 0.5.5 · 19
 
 - The connection shield now has a 44 dp touch target, up from 26 dp.

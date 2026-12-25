@@ -2,21 +2,21 @@
 
 # IPSurf for Android
 
-[Русский](README.ru.md) · [ipsurf.org](https://ipsurf.org/en/) · [iPhone](https://github.com/viktorvich/ip-browser) · [Mac](https://github.com/viktorvich/ipsurf-mac) · [v0.5.5](https://github.com/viktorvich/ipsurf-android/releases/tag/v0.5.5)
+[Русский](README.ru.md) · [ipsurf.org](https://ipsurf.org/en/) · [iPhone](https://github.com/viktorvich/ip-browser) · [Mac](https://github.com/viktorvich/ipsurf-mac) · [v0.5.6](https://github.com/viktorvich/ipsurf-android/releases/tag/v0.5.6)
 
 A GeckoView browser for ARM64 phones running Android 10 or later. IPSurf connects inside the browser, leaving Android’s VPN slot available to other apps.
 
-[Download APK 0.5.5 (19)](https://ipsurf.org/download/ipsurf-android-0.5.5.apk) · [Changelog](CHANGELOG.md) · [Privacy](docs/PRIVACY.md)
+[Download APK 0.5.6 (20)](https://ipsurf.org/download/ipsurf-android-0.5.6.apk) · [Changelog](CHANGELOG.md) · [Privacy](docs/PRIVACY.md)
 
 ## Quick start
 
 1. Download the APK, verify the checksum and signing certificate, then approve installation from the selected source if prompted.
 2. Add a server using a key, QR code or subscription. You can also configure your own Debian or Ubuntu VPS from the app.
-3. Pick the server for your profile. Tap the shield in the address bar to inspect the connection. In 0.5.5 its touch target grew from 26 to 44 dp.
+3. Pick the server for your profile. Tap the shield in the address bar to inspect the connection. If the server is unavailable, the page waits. Only the Direct profile uses the device’s connection without an IPSurf server.
 
 ```sh
-echo "978d4ed4409c961c42ce4cbcc94c299a4ae40144628b7a6aaec1eae636b55e94  ipsurf-android-0.5.5.apk" | sha256sum -c -
-apksigner verify --print-certs ipsurf-android-0.5.5.apk
+echo "efa195ea898db3ca783c05021b7d43640e3bcac4682c525075f1843f655118dc  ipsurf-android-0.5.6.apk" | sha256sum -c -
+apksigner verify --print-certs ipsurf-android-0.5.6.apk
 ```
 
 Signing certificate SHA-256 · `893f17ffc3021063ad9d2acf57b32b1d6196e203df1402365d780be6836ccab2`
